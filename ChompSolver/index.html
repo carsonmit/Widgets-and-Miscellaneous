@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chomp Solver</title>
+<meta name="description" content="Play Chomp with an exact solver beside you: it shows the winning move, answers whatever your opponent does, and explains why.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chomp">
+<meta name="theme-color" content="#151a21">
+<script>
+  // Night by default; Day if you picked it here or on carsonmit.github.io (they share the setting).
+  try { if (localStorage.getItem('theme') === 'day') document.documentElement.dataset.theme = 'day'; } catch (e) {}
+</script>
+<!-- display=optional: the site's fonts are used only if they arrive almost at once (visitors coming from the
+     website already have them), so the page never jumps when they load; otherwise a similar built-in font stays for that visit. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Newsreader:ital,opsz,wght@0,6..72,300..600;1,6..72,300..600&family=IBM+Plex+Sans:wght@400;500&display=optional">
+<style>
+  /* Colors, fonts, buttons and panels match the Star Battle Solver: charcoal and lilac by night (the default),
+     cream and plum by day. The board itself is always on paper. */
+  :root {
+    --bg: #151a21; --panel: #1d232c; --ink: #F2EFE8; --muted: #A19E96; --line: #2c3441;
+    --btn: #2a3240; --btn-hover: #333c4b; --accent: #C9ACDE; --on: #151a21; --accent-soft: rgba(201,172,222,.14);
+    --gold: #E3C77A; --rose: #F28DAE; --code: #252c37; --scrim: rgba(8,10,14,.62); --paper: #FBF8F1;
+    --serif-display: 'DM Serif Display', Georgia, serif;
+    --serif: 'Newsreader', Georgia, serif;
+    --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    color-scheme: dark;
+  }
+  [data-theme="day"] {
+    --bg: #EADFCC; --panel: #F3EBDD; --ink: #1f1a14; --muted: #5c5348; --line: #D6C6AC;
+    --btn: #E2D5BF; --btn-hover: #D9CAB1; --accent: #6C4487; --on: #F3EBDD; --accent-soft: rgba(108,68,135,.11);
+    --gold: #8C6A1A; --rose: #B23A62; --code: #EADFCC; --scrim: rgba(31,26,20,.35); --paper: #FFFDF8;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 400 14.5px/1.35 var(--sans); background: var(--bg); color: var(--ink);
+    height: 100dvh; display: flex; flex-direction: column; overflow: hidden; -webkit-tap-highlight-color: transparent;
+  }
+  button, select {
+    font: 500 14px/1 var(--sans); color: var(--ink); background-color: var(--btn); cursor: pointer;
+    border: 0; border-radius: 999px; padding: 6px 15px; min-height: 38px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+    transition: background-color .15s ease, color .15s ease, transform .16s var(--ease-out);
+  }
+  select {
+    appearance: none; -webkit-appearance: none; padding-right: 34px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 18px top 52%, right 13px top 52%; background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  @media (hover: hover) { button:hover:not(:disabled), select:hover { background-color: var(--btn-hover); } }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button:disabled { opacity: .38; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background-color: var(--accent); color: var(--on); }
+  @media (hover: hover) { button.primary:hover:not(:disabled) { background-color: var(--accent); filter: brightness(1.07); } }
+  .short { display: none; }
+
+  header {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right));
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font: 400 21px/1 var(--serif-display); margin: 0 12px 0 0; white-space: nowrap; }
+  .spacer { flex: 1; }
+
+  /* Day/night switch: the same one as on carsonmit.github.io */
+  .mode { position: relative; width: 58px; height: 30px; min-height: 0; flex: none; padding: 0; margin-left: 6px; border-radius: 999px; background: var(--btn); color: var(--muted); display: block; }
+  .mode::before { content: ''; position: absolute; inset: -7px; }
+  .mode .ico { position: absolute; top: 8px; width: 14px; height: 14px; }
+  .mode > .sun { left: 8px; } .mode > .moon { right: 8px; }
+  .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on); display: grid; place-items: center; transform: translateX(28px); view-transition-name: mode-knob; transition: transform .24s var(--ease-out); }
+  .knob .ico { position: static; width: 14px; height: 14px; }
+  [data-theme="day"] .knob { transform: translateX(0); }
+  [data-theme="day"] .knob .moon, :root:not([data-theme="day"]) .knob .sun { display: none; }
+  html.vt::view-transition-old(root), html.vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-group(mode-knob) { animation-duration: .24s; animation-timing-function: var(--ease-out); }
+  @keyframes vt-fade-in { from { opacity: 0; } }
+  html.vt-fade::view-transition-new(root) { animation: vt-fade-in .3s ease both; }
+  html.vt-fade::view-transition-group(mode-knob) { animation: none; }
+  html.fade *, html.fade *::before, html.fade *::after { transition: color .3s ease, background-color .3s ease !important; }
+  @media (prefers-reduced-motion: reduce) { .knob { transition: none; } }
+
+  /* Layout: the board on paper, the controls and explanation beside it, then the list of moves */
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .stage { display: grid; padding: 24px; background: var(--paper); min-height: 0; min-width: 0; overflow: auto; }
+  .board { display: block; margin: auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; border-radius: 2px; }
+  .board * { pointer-events: none; }   /* clicks always land on the board itself, never on a drawing that may be redrawn mid-click */
+  .board:focus { outline: none; }
+  .board:focus-visible { outline: 2px solid #6C4487; outline-offset: 6px; }
+  .board text { font: 500 13px var(--sans); fill: #5c5348; text-anchor: middle; dominant-baseline: central; }
+  .side { display: grid; grid-template-columns: 380px 300px; min-height: 0; }
+  .ctrl, .steps { background: var(--panel); border-left: 1px solid var(--line); padding: 18px; overflow-y: auto; min-height: 0; }
+  .ctrl section + section { margin-top: 26px; }
+  @media (max-width: 1240px) {
+    .side { display: block; width: 360px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); }
+    .ctrl, .steps { border-left: 0; overflow: visible; }
+  }
+  @media (max-width: 760px) {
+    body { height: auto; min-height: 100dvh; overflow: auto; }
+    header { gap: 5px; }
+    header h1 { display: none; }
+    header button:not(.mode) { padding: 6px 11px; font-size: 13.5px; }
+    main { display: block; }
+    .stage { padding: 12px; }
+    .side { display: block; width: auto; border-left: 0; overflow: visible; }
+    .ctrl { display: flex; flex-direction: column; gap: 26px; }
+    .ctrl section + section { margin-top: 0; order: -1; }   /* on a phone, the answer comes right under the board */
+  }
+
+  .lbl { font: 500 11.5px/1.2 var(--sans); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .lbl .num { color: var(--accent); }
+  .hint { font: 420 15.5px/1.45 var(--serif); color: var(--muted); margin: 0 0 12px; }
+  .badge { margin-left: auto; font: 500 11.5px/1 var(--sans); letter-spacing: .06em; padding: 6px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); text-transform: uppercase; }
+  .badge.warn { background: transparent; color: var(--rose); box-shadow: inset 0 0 0 1.5px var(--rose); }
+  .badge:empty { display: none; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .row > button { flex: 1 1 auto; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+  .small { font-size: 13px; color: var(--muted); }
+  .seg { display: inline-flex; background: var(--btn); border-radius: 999px; padding: 3px; gap: 2px; flex: none; }
+  .seg button { min-height: 32px; padding: 4px 14px; background: transparent; }
+  .seg button.on { background: var(--accent); color: var(--on); }
+  .issue { font: 420 15.5px/1.45 var(--serif); color: var(--rose); margin: 12px 0 0; }
+  .issue:empty { display: none; }
+  .sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sizes label { font-size: 13px; color: var(--muted); display: block; }
+  .sizes small { font-size: 12px; }
+  input[type=number] { width: 100%; min-height: 38px; margin-top: 5px; padding: 6px 14px; border: 0; border-radius: 12px; background: var(--btn); color: var(--ink); font: 500 16px/1 var(--sans); }
+  .now { font: 420 17px/1.45 var(--serif); margin: 0; min-height: 3em; }
+  .now b { display: block; font: 400 28px/1.15 var(--serif-display); margin-bottom: 6px; }
+  .now b.win { color: var(--accent); } .now b.lose { color: var(--rose); }
+  .source { margin: 10px 0 0; } .source:empty, .alert:empty, .also:empty { display: none; }
+  .also { margin: 10px 0 0; font: 420 15.5px/1.45 var(--serif); color: var(--muted); }
+  .alert { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; font: 420 15.5px/1.45 var(--serif); color: var(--rose); box-shadow: inset 0 0 0 1.5px var(--rose); }
+  .alert.good { color: var(--gold); box-shadow: inset 0 0 0 1.5px var(--gold); }
+  .progress { margin: 14px 0 0; } .progress[hidden] { display: none; }
+  .bar { height: 8px; border-radius: 999px; background: var(--btn); overflow: hidden; margin-bottom: 6px; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--accent); }
+  .preview { margin: 16px 0 0; min-height: 1.35em; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border: 2.5px solid #6C4487; border-radius: 3px; vertical-align: -2px; margin-right: 6px; background: linear-gradient(rgba(108,68,135,.3), rgba(108,68,135,.3)), #E8D9BD; }
+  .legend i.o { border: 1.5px dashed #6C4487; background: #E8D9BD; } .legend i.g { border-color: #A9802A; background: #E8D9BD; }
+  .legend i.l { border: 0; background: #F4E5E4; }
+  .legend i.p { border: 0; background: linear-gradient(rgba(178,58,98,.45), rgba(178,58,98,.45)), #E8D9BD; }
+  details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; } details[hidden] { display: none; }
+  summary { cursor: pointer; font: 500 14px/1.4 var(--sans); color: var(--accent); }
+  .evidence { max-height: 340px; overflow-y: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font: 500 12px/1.3 var(--sans); color: var(--muted); padding: 4px 8px 6px 0; position: sticky; top: 0; background: var(--panel); }
+  td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td:nth-child(2) { font-weight: 500; } td:last-child { color: var(--muted); font-size: 12.5px; }
+
+  /* The list of moves: each line is a button that jumps to that point in the game */
+  .moves { margin: 0; padding: 0; list-style: none; }
+  .moves li { border-top: 1px solid var(--line); padding: 3px 0; }
+  .moves button { display: grid; grid-template-columns: 2.2em 5.6em 1fr; width: 100%; text-align: left; justify-content: stretch; background: transparent; border-radius: 12px; padding: 8px 10px; gap: 0 4px; white-space: normal; line-height: 1.35; }
+  .moves button.on { background: var(--accent-soft); }
+  .moves .later { opacity: .5; }
+  .moves .n, .moves .who { color: var(--muted); font-weight: 400; font-size: 13px; align-self: center; }
+  .moves .note { grid-column: 2 / -1; font: 420 14.5px/1.4 var(--serif); color: var(--rose); }
+  .moves .note.good { color: var(--gold); }
+
+  /* Dialogs (flat, like the site: depth from color, not shadows) */
+  .overlay { position: fixed; inset: 0; background: var(--scrim); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .overlay.open { display: flex; }
+  .dialog { background: var(--panel); color: var(--ink); border-radius: 20px; width: min(720px, 100%); max-height: 100%; overflow: auto; padding: 24px 28px; box-shadow: inset 0 0 0 1px var(--line); }
+  .dialog h2 { margin: 0 0 8px; font: 400 30px/1.15 var(--serif-display); }
+  .dialog p { margin: 8px 0 14px; font: 420 17px/1.45 var(--serif); }
+  .dialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+  .help h3 { font: 500 12px/1.2 var(--sans); text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin: 22px 0 6px; }
+  .help ul, .help ol { margin: 4px 0; padding-left: 22px; }
+  .help li { margin: 4px 0; font: 420 17px/1.45 var(--serif); }
+  kbd { font: 500 12px var(--sans); background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; color: var(--ink); }
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: var(--bg); padding: 11px 20px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s ease, transform .2s var(--ease-out); pointer-events: none; z-index: 20; max-width: calc(100% - 32px); text-align: center; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+  @media (prefers-reduced-motion: reduce) { #toast { transform: translateX(-50%); } button:active:not(:disabled) { transform: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chomp Solver</h1>
+  <button id="undoBtn">Undo</button>
+  <button id="redoBtn">Redo</button>
+  <div class="spacer"></div>
+  <button id="helpBtn">Help</button>
+  <button class="mode" id="mode" type="button" role="switch" aria-checked="true" aria-label="Dark mode">
+    <svg class="ico sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></g></svg>
+    <svg class="ico moon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.6 10.4A6 6 0 0 1 5.6 2.4a6 6 0 1 0 8 8z"/></svg>
+    <span class="knob"><svg class="ico sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></g></svg><svg class="ico moon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.6 10.4A6 6 0 0 1 5.6 2.4a6 6 0 1 0 8 8z"/></svg></span>
+  </button>
+</header>
+<main>
+  <div class="stage" id="stage">
+    <svg class="board" id="board" tabindex="0" role="application" aria-label="Chomp board"></svg>
+  </div>
+  <div class="side">
+    <div class="ctrl">
+      <section>
+        <p class="lbl"><span class="num">1</span>Set Up a Game</p>
+        <form id="setup" novalidate>
+          <div class="sizes">
+            <label>Rows <small>(down: 1, 2, 3…)</small><input type="number" id="rowsIn" min="1" step="1" inputmode="numeric" value="8"></label>
+            <label>Columns <small>(across: A, B, C…)</small><input type="number" id="colsIn" min="1" step="1" inputmode="numeric" value="12"></label>
+          </div>
+          <div class="between">
+            <span class="small">Who moves first</span>
+            <div class="seg" id="firstSeg" role="group" aria-label="Who moves first"><button type="button" data-v="me">Me</button><button type="button" data-v="opp">Opponent</button></div>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="primary" id="newBtn" type="submit">New Game</button></div>
+        </form>
+        <p class="issue" id="issue" aria-live="polite"></p>
+      </section>
+      <section>
+        <p class="lbl"><span class="num">2</span><span id="turn">Your Turn</span><span class="badge" id="badge"></span></p>
+        <p class="now" id="now" aria-live="polite"></p>
+        <div class="progress" id="progress" hidden><div class="bar"><i id="barFill"></i></div><span class="small" id="progressText"></span></div>
+        <p class="small source" id="source"></p>
+        <p class="also" id="also"></p>
+        <p class="alert" id="alert" aria-live="polite"></p>
+        <details id="evidence"><summary id="evidenceTitle"></summary><div class="evidence"><table><thead><tr id="evidenceHead"></tr></thead><tbody id="evidenceBody"></tbody></table></div></details>
+        <p class="small preview" id="preview"></p>
+        <div class="legend"><span><i></i>winning move</span><span><i class="o"></i>also wins</span><span><i class="g"></i>best try when losing</span><span><i class="p"></i>would be removed</span><span><i class="l"></i>just taken</span></div>
+      </section>
+    </div>
+    <div class="steps">
+      <p class="lbl">Moves</p>
+      <ol class="moves" id="moves"></ol>
+    </div>
+  </div>
+</main>
+
+<!-- Help -->
+<div class="overlay" id="helpDlg">
+  <div class="dialog help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">How to Use the Chomp Solver</h2>
+    <h3>The Game</h3>
+    <ul>
+      <li>Pick a square. It disappears, along with every square that is both <b>at or below</b> it and <b>at or to the right</b> of it.</li>
+      <li>Players take turns. The top-left square, <b>A1</b>, is poison: whoever takes it loses.</li>
+      <li>A position is <b>winning</b> if the player about to move can force a win, and <b>losing</b> if not. The goal is always to hand your opponent a losing position.</li>
+    </ul>
+    <h3>Playing</h3>
+    <ul>
+      <li>Enter the rows and columns, choose who moves first, and press <b>New Game</b>. Rows and columns are not interchangeable: 8 rows by 12 columns starts with C2, but 12 rows by 8 columns starts with B3.</li>
+      <li><b>On your turn</b>, the recommended winning move has a solid box and other winning moves have a dashed one. Click any square to play it.</li>
+      <li><b>On your opponent's turn</b>, click the square they took. Your next move appears right away.</li>
+      <li>Point at a square to preview what it would remove (on a touch screen, hold your finger down).</li>
+      <li><b>Undo</b> and <b>Redo</b> step through the game, and clicking a line under Moves jumps to that point. Playing a different move from there replaces what came after.</li>
+    </ul>
+    <h3>The Reasons</h3>
+    <ul>
+      <li>When a named rule fits, such as Square Board or Two Rows, you get the rule. Otherwise the move came from a <b>full search</b>: the solver worked out every position that can still come up.</li>
+      <li><b>Show the Evidence</b> lists every reply and the winning answer to it, so you can check the claim yourself.</li>
+      <li>Boards too big for a full search still use the named rules. If none fits, the app says so instead of guessing, and exact answers start as soon as few enough squares are left.</li>
+    </ul>
+    <h3>Keyboard Shortcuts</h3>
+    <ul>
+      <li><kbd>←</kbd> undo · <kbd>→</kbd> redo</li>
+      <li>On the board (press <kbd>Tab</kbd> to reach it): arrow keys move, <kbd>Enter</kbd> plays the square.</li>
+    </ul>
+    <div class="actions"><button id="helpClose" class="primary">Got It</button></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="solver.js"></script>
+<script src="rules.js"></script>
+<script>
+'use strict';
+/* ================================================================
+   The page: drawing the board, playing moves, and showing what the
+   solver (solver.js) and the rules (rules.js) have to say. Solving
+   happens in worker.js, so the page never freezes.
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const STORE_KEY = 'chomp-game';
+const MAX_SIDE = 1000;        // the most rows or columns the page can draw comfortably (measured; see the README)
+let limit = 610e6;            // the most positions to search: just enough for 16 x 16 (measured; see the README)
+
+/* ---------------- The game being played ---------------- */
+let game = null;              // { r, c, first: 'me' or 'opp', moves: [[row, column]...], at: how many of those moves are on the board }
+let positions = [];           // positions[i] is the board after i moves
+let hover = null;             // the square being previewed
+let cursor = [0, 0], showCursor = false;   // the keyboard's position on the board
+
+const current = () => positions[game.at];
+const mover = i => (i % 2 === 0) === (game.first === 'me') ? 'me' : 'opp';   // who makes move number i (counting from 0)
+const name = move => squareName(...move);
+
+function startGame(r, c, first, moves = [], at = moves.length) {
+  game = { r, c, first, moves, at };
+  positions = [fullBoard(r, c)];
+  for (const [row, col] of moves) positions.push(bite(positions.at(-1), row, col));
+  setFirst(first);
+  hover = null; cursor = [0, 0];
+  render();
+}
+function playMove(r, c) {
+  const rows = current();
+  if (!(c < rows[r])) return;                      // that square is already gone
+  game.moves = [...game.moves.slice(0, game.at), [r, c]];
+  positions = [...positions.slice(0, game.at + 1), bite(rows, r, c)];
+  goTo(game.at + 1);
+}
+function goTo(at) { game.at = Math.max(0, Math.min(game.moves.length, at)); hover = null; render(); }
+
+/* ================================================================
+   Solving in the background. A finished table covers every position
+   that can come up later in the game, so most moves need no new work.
+   ================================================================ */
+let tables = [];              // the latest finished tables
+let job = null;               // the solve in progress: { start, fraction, stop }
+const tableFor = rows => tables.find(t => t.covers(rows)) || null;
+
+/**
+ * Starts, keeps or stops the background solve. The board on screen comes first. Once that is known, earlier
+ * boards from this game are solved too (needed after a reload, say), so that old moves can be judged.
+ */
+function updateSolving() {
+  const canSolve = rows => rows.length && !tableFor(rows) && countPositions(rows) <= limit;
+  const wanted = [current(), ...positions.slice(0, game.at)].find(canSolve);
+  if (job && String(job.start) === String(wanted)) return;
+  if (job) { job.stop(); job = null; }
+  if (wanted) job = startSolving(wanted);
+}
+function startSolving(start) {
+  const me = { start, fraction: 0, stop: () => {} };
+  const onMessage = msg => {
+    if (job !== me) return;                        // an answer nobody is waiting for any more
+    if (msg.type === 'progress') { me.fraction = msg.fraction; showProgress(); return; }
+    me.stop(); job = null;
+    if (msg.type === 'solved') tables = [new SolvedTable(start, msg.bits), ...tables].slice(0, 2);
+    else limit = countPositions(start) - 1;        // this device ran out of memory: don't try anything this big again
+    render();
+  };
+  try {
+    const worker = new Worker('worker.js');
+    me.stop = () => worker.terminate();
+    worker.onmessage = e => onMessage(e.data);
+    worker.onerror = e => { e.preventDefault(); worker.terminate(); solveInSlices(start, me, onMessage); };
+    worker.postMessage(start);
+  } catch (e) {
+    solveInSlices(start, me, onMessage);           // e.g. opened by double-clicking index.html
+  }
+  return me;
+}
+/** Without a worker: solve a little at a time, letting the page breathe in between. */
+function solveInSlices(start, me, onMessage) {
+  let timer = null, steps = null;
+  me.stop = () => clearTimeout(timer);
+  const slice = () => {
+    try {
+      steps = steps || solveSteps(start);
+      const { done, value } = steps.next();
+      if (done) { onMessage({ type: 'solved', bits: value.bits }); return; }
+      onMessage({ type: 'progress', fraction: value });
+    } catch (err) { onMessage({ type: 'error', message: err.message }); return; }
+    timer = setTimeout(slice, 0);
+  };
+  timer = setTimeout(slice, 0);
+}
+
+/* ================================================================
+   Judging moves that were played
+   ================================================================ */
+/** Did move number i throw away a win? Returns null, or { sure, right } where `right` is the move that was winning. */
+function judge(i) {
+  const before = positions[i], after = positions[i + 1];
+  if (isWinning(before, tableFor(before)) !== true) return null;
+  const next = after.length ? isWinning(after, tableFor(after)) : true;   // taking the poison hands over the game
+  if (next === false) return null;                                        // it was a winning move
+  return { sure: next === true, right: analyze(before, tableFor(before)).move };
+}
+
+/* ================================================================
+   The explanation panel
+   ================================================================ */
+/** 125970 -> "125,970"; enormous numbers -> "about 10^23" */
+function big(n) {
+  if (n === Infinity) return 'more than 10<sup>300</sup>';
+  return n < 1e15 ? n.toLocaleString('en-US') : `about 10<sup>${Math.round(Math.log10(n))}</sup>`;
+}
+const total = rows => rows.reduce((a, b) => a + b, 0);
+const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+
+function explain() {
+  const rows = current(), mine = mover(game.at) === 'me', table = tableFor(rows);
+  const a = rows.length ? analyze(rows, table) : null;
+  let badge = '', warn = false, title = '', tone = '', text = '', source = '', also = '';
+
+  if (!rows.length) {
+    const lost = mover(game.at - 1) === 'me';
+    badge = lost ? 'You Lost' : 'You Won'; warn = lost; tone = lost ? 'lose' : 'win';
+    title = lost ? 'You took the poison.' : 'Your opponent took the poison. You win!';
+    text = 'Press New Game to play again, or click a move in the list to go back to it.';
+  } else if (!a) {
+    if (job) {
+      badge = 'Solving';
+      title = mine ? 'Working out your move…' : 'Click the square your opponent takes.';
+      text = mine ? 'You can play without waiting if you like.' : 'The solver is still working on this position.';
+    } else {
+      badge = 'Too Big'; warn = true;
+      title = mine ? 'Your move: no exact answer yet.' : 'Click the square your opponent takes.';
+      text = `This board is too big to solve exactly right now: ${big(countPositions(rows))} positions can still come up, and the limit is ${big(limit)}. Keep playing, and exact answers will start as soon as the position is small enough. No winning move is shown, because it would only be a guess.`;
+    }
+  } else {
+    badge = a.winning === mine ? 'You’re Winning' : 'You’re Losing'; warn = a.winning !== mine;
+    source = a.rule ? `Named rule: ${a.rule.name}` : 'Source: full search';
+    const searched = `a full search of all ${big(countPositions(rows))} positions that can still come up`;
+    if (mine && a.winning) {
+      title = `Take ${name(a.move)}.`; tone = 'win';
+      text = a.rule ? a.rule.text
+        : `No named rule fits here. This move comes from ${searched}. It leaves a losing position: whatever your opponent does, you have a winning answer.`;
+      const others = a.moves.filter(m => String(m) !== String(a.move));
+      if (others.length) also = `Also winning: ${others.map(name).join(', ')}.`;
+      else if (!a.exact && job) also = 'Any other winning moves will appear when the full search finishes.';
+      else if (!a.exact) also = 'This board is too big for a full search, so there may be other winning moves that aren’t shown.';
+      else also = 'It’s the only winning move.';
+    } else if (mine) {
+      const delay = bestDelay(rows, table);
+      tone = 'lose';
+      if (!delay) { title = 'You have to take A1.'; text = a.rule.text + ' Click it to finish the game.'; }
+      else {
+        title = 'You’re in a losing position.';
+        text = `${a.rule ? a.rule.text : `No named rule fits here, but ${searched} shows that every move leaves your opponent a winning answer.`}`;
+        also = `Try ${name(delay.move)}. It’s a small bite that keeps the game complicated` +
+          (delay.winningReplies === null ? '.' : `: ${delay.winningReplies === 1 ? 'only 1' : delay.winningReplies} of your opponent’s ${plural(delay.replies, 'possible reply').replace('replys', 'replies')} ${delay.winningReplies === 1 ? 'beats' : 'beat'} it.`) +
+          ' You need them to make a mistake.';
+      }
+    } else {
+      title = 'Click the square your opponent takes.';
+      if (a.winning) {
+        text = `They can win by taking ${a.moves.map(name).join(' or ')}. You need them to miss it.`;
+      } else {
+        text = `They’re in a losing position, so whatever they take, you’ll have a winning answer. ${a.rule ? a.rule.text : `No named rule fits here; this comes from ${searched}.`}`;
+      }
+    }
+  }
+  $('turn').textContent = !rows.length ? 'Game Over' : mine ? 'Your Turn' : 'Opponent’s Turn';
+  $('badge').textContent = badge; $('badge').classList.toggle('warn', warn);
+  $('now').innerHTML = `<b class="${tone}">${title}</b>${text}`;
+  $('source').textContent = source;
+  $('also').textContent = also;
+  showAlert();
+  showProgress();
+  setUpEvidence(a, mine);
+  return a;
+}
+
+/** Which move threw away the win, and what was right. */
+function showAlert() {
+  const el = $('alert');
+  el.textContent = ''; el.classList.remove('good');
+  if (!game.at) return;
+  const last = judge(game.at - 1), move = i => `Move ${i + 1} (${name(game.moves[i])})`;
+  if (last && mover(game.at - 1) === 'opp') {
+    if (!last.sure) return;
+    el.classList.add('good');
+    el.textContent = current().length ? `Your opponent slipped. ${move(game.at - 1)} gave you the win; ${name(last.right)} was right for them.` : '';
+    return;
+  }
+  if (last && !last.sure) { el.textContent = `${name(last.right)} was a sure win. This board is too big to say whether ${name(game.moves[game.at - 1])} also wins.`; return; }
+  // Point back to my latest mistake for as long as it still costs me the game.
+  const rows = current();
+  const losing = rows.length ? isWinning(rows, tableFor(rows)) === (mover(game.at) === 'opp') : mover(game.at - 1) === 'me';
+  if (!losing) return;
+  for (let i = game.at - 1; i >= 0; i--) {
+    const j = mover(i) === 'me' && judge(i);
+    if (j && j.sure) { el.textContent = `${move(i)} threw away the win. ${name(j.right)} was right.`; return; }
+  }
+}
+
+function showProgress() {
+  $('progress').hidden = !job;
+  if (!job) return;
+  $('barFill').style.width = `${job.fraction * 100}%`;
+  $('progressText').innerHTML = `${String(job.start) === String(current()) ? 'Solving' : 'Checking earlier moves:'} ${big(countPositions(job.start))} positions, ${Math.floor(job.fraction * 100)}% done`;
+}
+
+/* ---------------- The evidence table (filled in only when it is opened) ---------------- */
+let proof = null;             // the losing position the table is about, and who is to move there
+let filling = 0;              // goes up whenever the table changes, which stops an older fill
+function setUpEvidence(a, mine) {
+  const rows = current();
+  filling++;
+  proof = null;
+  if (a && !a.winning) proof = { rows, replier: mine ? 'me' : 'opp' };                        // the board itself is losing
+  else if (a && mine) proof = { rows: bite(rows, ...a.move), replier: 'opp' };                // the recommended move makes it losing
+  if (proof) proof.table = tableFor(proof.rows) || (countPositions(proof.rows) <= 2e6 ? solve(proof.rows) : null);
+  $('evidence').hidden = !proof || !proof.table;
+  $('evidenceBody').innerHTML = '';
+  if ($('evidence').hidden) return;
+  const theirs = proof.replier === 'opp', after = a.winning ? ` After ${name(a.move)}` : '';
+  $('evidenceTitle').textContent = `Show the Evidence: ${plural(total(proof.rows), theirs ? 'Reply' : 'Move').replace('Replys', 'Replies')}${after}`;
+  $('evidenceHead').innerHTML = `<th>If ${theirs ? 'they' : 'you'} take</th><th>${theirs ? 'You' : 'They'} win with</th><th>Because</th>`;
+  if ($('evidence').open) fillEvidence();
+}
+function fillEvidence() {
+  const mark = ++filling, lines = evidence(proof.rows, proof.table), theirs = proof.replier === 'opp';
+  $('evidenceBody').innerHTML = '';
+  const more = () => {
+    if (mark !== filling) return;
+    let html = '';
+    for (const stopAt = performance.now() + 20; performance.now() < stopAt;) {   // 20 thousandths of a second at a time
+      const { done, value } = lines.next();
+      if (done) { $('evidenceBody').insertAdjacentHTML('beforeend', html); return; }
+      html += value.answer ? `<tr><td>${name(value.move)}</td><td>${name(value.answer)}</td><td>${value.rule ? value.rule.name : 'Full search'}</td></tr>`
+        : `<tr><td>${name(value.move)}</td><td>—</td><td>${theirs ? 'They take the poison, so you win' : 'You take the poison, so they win'}</td></tr>`;
+    }
+    $('evidenceBody').insertAdjacentHTML('beforeend', html);
+    setTimeout(more, 0);
+  };
+  more();
+}
+$('evidence').addEventListener('toggle', () => { if ($('evidence').open && proof && !$('evidenceBody').innerHTML) fillEvidence(); });
+
+/* ---------------- The list of moves ---------------- */
+function showMoves() {
+  const line = (i, inside) => `<li class="${i > game.at ? 'later' : ''}"><button data-at="${i}" class="${i === game.at ? 'on' : ''}"${i === game.at ? ' aria-current="step"' : ''}>${inside}</button></li>`;
+  let html = line(0, `<span class="n">0</span><span class="who">Start</span><span>${game.r} × ${game.c} board</span>`);
+  game.moves.forEach((move, i) => {
+    const j = judge(i), mine = mover(i) === 'me';
+    const note = j && j.sure ? `<span class="note${mine ? '' : ' good'}">${mine ? 'Threw away the win' : 'Gave you the win'}. ${name(j.right)} was right.</span>` : '';
+    html += line(i + 1, `<span class="n">${i + 1}</span><span class="who">${mine ? 'You' : 'Opponent'}</span><span>${name(move)}</span>${note}`);
+  });
+  $('moves').innerHTML = html;
+  // Keep the current move in view, but only when the list has its own scroll bar (wide screens): never move the whole page.
+  const list = $('moves').closest('.steps');
+  if (getComputedStyle(list).overflowY === 'auto') $('moves').querySelector('.on').scrollIntoView({ block: 'nearest' });
+}
+$('moves').addEventListener('click', e => { const b = e.target.closest('button'); if (b) goTo(+b.dataset.at); });
+
+/* ================================================================
+   Drawing the board (an SVG picture). Whole areas are drawn as single
+   outlines over a repeating grid, so even huge boards stay quick.
+   ================================================================ */
+const MIN_CELL = 26, MAX_CELL = 88;     // square size in pixels; boards that need smaller squares scroll instead
+const phone = matchMedia('(max-width: 760px)');
+let cell = 50, marginLeft = 30;
+const marginTop = 26, EDGE = 4;          // room for the column letters, and for the thick outline
+
+/** The outline of everything at or below row r and at or right of column c: exactly what a bite there removes. */
+function outline(rows, r, c) {
+  let d = `M${c * cell} ${r * cell}H${rows[r] * cell}`;
+  for (let i = r; i < rows.length && rows[i] > c; i++) d += `V${(i + 1) * cell}H${Math.max(rows[i + 1] || 0, c) * cell}`;
+  return d + 'Z';
+}
+function box([r, c], style, inset = 4) {
+  return `<rect x="${c * cell + inset}" y="${r * cell + inset}" width="${cell - 2 * inset}" height="${cell - 2 * inset}" rx="${cell * .1}" ${style}/>`;
+}
+const SKULL = '<g transform="translate(-12 -12)"><path d="M12 2a8.5 8.5 0 0 0-5 15.3V20a1.6 1.6 0 0 0 1.6 1.6h6.8A1.6 1.6 0 0 0 17 20v-2.7A8.5 8.5 0 0 0 12 2z" fill="#1f1a14"/><g fill="#EDB7B9"><circle cx="8.8" cy="11" r="2.1"/><circle cx="15.2" cy="11" r="2.1"/><path d="M12 13.4l1.2 2.2h-2.4z"/><path d="M10.2 18.4h.9v3.2h-.9zM12.9 18.4h.9v3.2h-.9z"/></g></g>';
+
+function draw(a) {
+  const { r: R, c: C } = game, rows = current(), stage = $('stage'), pad = phone.matches ? 24 : 48;
+  marginLeft = 14 + 8 * String(R).length;
+  const wide = (stage.clientWidth - pad - marginLeft - EDGE) / C, high = phone.matches ? Infinity : (stage.clientHeight - pad - marginTop - EDGE) / R;
+  cell = Math.max(MIN_CELL, Math.min(MAX_CELL, Math.floor(Math.min(wide, high))));
+  const width = marginLeft + C * cell + EDGE, height = marginTop + R * cell + EDGE;
+  let s = `<defs><pattern id="grid" width="${cell}" height="${cell}" patternUnits="userSpaceOnUse"><path d="M0 0H${cell}M0 0V${cell}" stroke="#1f1a14" stroke-opacity=".32" stroke-width="2"/></pattern></defs>`;
+  let labels = '';
+  for (let c = 0; c < C; c++) labels += `<text x="${marginLeft + (c + .5) * cell}" y="${marginTop / 2 - 1}">${columnName(c)}</text>`;
+  for (let r = 0; r < R; r++) labels += `<text x="${marginLeft / 2 - 2}" y="${marginTop + (r + .5) * cell}">${r + 1}</text>`;
+  s += labels + `<g transform="translate(${marginLeft} ${marginTop})">`;
+  s += `<rect width="${C * cell}" height="${R * cell}" fill="url(#grid)" opacity=".28"/>`;       // squares that are gone
+  if (game.at) s += `<path d="${outline(positions[game.at - 1], ...game.moves[game.at - 1])}" fill="#B23A62" fill-opacity=".1"/>`;   // the latest bite
+  if (rows.length) {
+    const shape = outline(rows, 0, 0);
+    s += `<path d="${shape}" fill="#E8D9BD"/><rect width="${cell}" height="${cell}" fill="#EDB7B9"/><path d="${shape}" fill="url(#grid)"/>`;
+    s += `<path d="${shape}" fill="none" stroke="#1f1a14" stroke-width="5" stroke-linejoin="round"/>`;
+    s += `<g transform="translate(${cell / 2} ${cell / 2}) scale(${cell / 38})">${SKULL}</g>`;
+    if (mover(game.at) === 'me' && a) {
+      for (const m of a.moves) if (m !== a.move && String(m) !== String(a.move)) s += box(m, 'fill="#6C4487" fill-opacity=".08" stroke="#6C4487" stroke-width="2" stroke-dasharray="5 4" stroke-opacity=".75"', 5);
+      const best = a.winning ? a.move : (bestDelay(rows, tableFor(rows)) || {}).move;
+      if (best) s += box(best, a.winning ? 'fill="#6C4487" fill-opacity=".3" stroke="#6C4487" stroke-width="4"' : 'fill="#A9802A" fill-opacity=".15" stroke="#A9802A" stroke-width="4"') +
+        `<text x="${(best[1] + .5) * cell}" y="${(best[0] + .5) * cell}" style="fill:#1f1a14;font-size:${Math.min(13, cell * .4)}px">${name(best)}</text>`;
+    }
+  }
+  const svg = $('board');
+  svg.setAttribute('width', width); svg.setAttribute('height', height);
+  svg.innerHTML = s + '<g id="overlay"></g></g>';
+  svg.setAttribute('aria-label', `Chomp board, ${R} rows by ${C} columns, ${plural(total(rows), 'square')} left. Row lengths: ${rows.slice(0, 40).join(', ') || 'none'}.`);
+  drawPreview();
+}
+
+/** Only this small layer is redrawn while the pointer moves. */
+function drawPreview() {
+  const rows = current(), at = hover || (showCursor ? cursor : null);
+  let s = '', text = !rows.length ? '' : 'Point at a square to preview its bite.';
+  if (at && at[1] < rows[at[0]]) {
+    s += `<path d="${outline(rows, ...at)}" fill="#B23A62" fill-opacity=".45" stroke="#B23A62" stroke-width="3" stroke-linejoin="round"/>`;
+    const gone = biteSize(rows, ...at), left = total(rows) - gone;
+    text = left ? `${name(at)} would remove ${plural(gone, 'square')} and leave ${left.toLocaleString('en-US')}.` : 'A1 is the poison: whoever takes it loses.';
+  }
+  if (showCursor) s += box(cursor, 'fill="none" stroke="#6C4487" stroke-width="3" stroke-dasharray="8 5"', 2);
+  $('overlay').innerHTML = s;
+  $('preview').textContent = text;
+}
+
+function render() {
+  updateSolving();
+  const a = explain();
+  showMoves();
+  draw(a);
+  $('undoBtn').disabled = game.at === 0;
+  $('redoBtn').disabled = game.at === game.moves.length;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(game)); } catch (e) {}
+}
+addEventListener('resize', () => { const rows = current(); draw(rows.length ? analyze(rows, tableFor(rows)) : null); });
+
+/* ================================================================
+   Mouse, touch and keyboard on the board
+   ================================================================ */
+function cellAt(e) {
+  const at = $('board').getBoundingClientRect();
+  const c = Math.floor((e.clientX - at.left - marginLeft) / cell), r = Math.floor((e.clientY - at.top - marginTop) / cell);
+  return r >= 0 && c >= 0 && c < (current()[r] || 0) ? [r, c] : null;
+}
+function setHover(at) { if (String(at) !== String(hover)) { hover = at; drawPreview(); } }
+$('board').addEventListener('pointermove', e => setHover(cellAt(e)));
+$('board').addEventListener('pointerdown', e => { showCursor = false; hover = cellAt(e); drawPreview(); });
+['pointerleave', 'pointercancel'].forEach(t => $('board').addEventListener(t, () => setHover(null)));
+$('board').addEventListener('click', e => { const at = cellAt(e); if (at) playMove(...at); });
+$('board').addEventListener('keydown', e => {
+  const steps = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }, step = steps[e.key];
+  if (step) {
+    cursor = [Math.min(game.r - 1, Math.max(0, cursor[0] + step[0])), Math.min(game.c - 1, Math.max(0, cursor[1] + step[1]))];
+    hover = null; showCursor = true; drawPreview();
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    if (showCursor) playMove(...cursor); else { showCursor = true; drawPreview(); }
+  } else return;
+  e.preventDefault(); e.stopPropagation();
+});
+$('board').addEventListener('focus', () => { if ($('board').matches(':focus-visible')) { showCursor = true; drawPreview(); } });
+$('board').addEventListener('blur', () => { showCursor = false; drawPreview(); });
+
+/* ================================================================
+   Setting up a game, undo and redo
+   ================================================================ */
+let first = 'me';
+function setFirst(who) {
+  first = who;
+  $('firstSeg').querySelectorAll('button').forEach(b => { const on = b.dataset.v === who; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+$('firstSeg').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.v === first) return;
+  if (game.moves.length) { setFirst(b.dataset.v); toast('Press New Game to start with that player.'); }
+  else startGame(game.r, game.c, b.dataset.v);
+});
+/** Reads one of the two size boxes: { value } if it's fine, { problem } if not. */
+function readSize(id, word) {
+  const text = $(id).value.trim(), value = Number(text);
+  if (!text || !Number.isInteger(value) || value < 1) return { problem: `${word} must be a whole number, 1 or more.` };
+  if (value > MAX_SIDE) return { problem: `${word} can be at most ${MAX_SIDE.toLocaleString('en-US')}: a bigger board is too much for the page to draw.` };
+  return { value };
+}
+$('setup').addEventListener('submit', e => {
+  e.preventDefault();
+  const r = readSize('rowsIn', 'Rows'), c = readSize('colsIn', 'Columns');
+  $('issue').textContent = r.problem || c.problem || '';
+  if (r.value && c.value) startGame(r.value, c.value, first);
+});
+$('undoBtn').onclick = () => goTo(game.at - 1);
+$('redoBtn').onclick = () => goTo(game.at + 1);
+
+/* ================================================================
+   Help, keyboard shortcuts, messages
+   ================================================================ */
+let lastFocus = null;
+function openDialog(id) { lastFocus = document.activeElement; $(id).classList.add('open'); $(id).querySelector('.primary').focus(); }
+function closeDialog(id) { $(id).classList.remove('open'); if (lastFocus) lastFocus.focus(); }
+$('helpBtn').onclick = () => openDialog('helpDlg');
+$('helpClose').onclick = () => closeDialog('helpDlg');
+$('helpDlg').addEventListener('click', e => { if (e.target === $('helpDlg')) closeDialog('helpDlg'); });
+document.addEventListener('keydown', e => {
+  if ($('helpDlg').classList.contains('open')) { if (e.key === 'Escape') closeDialog('helpDlg'); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(game.at - 1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); goTo(game.at + 1); }
+});
+let toastTimer = null;
+function toast(text) { const t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200); }
+
+/* ================================================================
+   Night and Day (the same switch, setting and animation as on
+   carsonmit.github.io: a circle of the new colors spreads from the
+   switch). The board stays on paper.
+   ================================================================ */
+(() => {
+  const root = document.documentElement, btn = $('mode'), meta = document.querySelector('meta[name="theme-color"]');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const show = () => {
+    const day = root.dataset.theme === 'day';
+    btn.setAttribute('aria-checked', day ? 'false' : 'true');
+    meta.content = day ? '#F3EBDD' : '#151a21';
+  };
+  const apply = t => { root.dataset.theme = t; show(); try { localStorage.setItem('theme', t); } catch (e) {} };
+  show();
+  btn.addEventListener('click', () => {
+    const next = root.dataset.theme === 'day' ? 'night' : 'day';
+    if (!document.startViewTransition) {   // older browsers: fade the colors together
+      root.classList.add('fade'); apply(next); setTimeout(() => root.classList.remove('fade'), 350); return;
+    }
+    root.classList.add('vt');
+    if (reduce.matches) {                   // reduced motion: one gentle crossfade
+      root.classList.add('vt-fade');
+      document.startViewTransition(() => apply(next)).finished.finally(() => root.classList.remove('vt', 'vt-fade'));
+      return;
+    }
+    const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const w = innerWidth, h = innerHeight;
+    const end = Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) / (Math.hypot(w, h) / Math.SQRT2) * 100;
+    const at = `at ${x / w * 100}% ${y / h * 100}%`;
+    const vt = document.startViewTransition(() => apply(next));
+    vt.ready.then(() => root.animate(
+      { clipPath: [`circle(0% ${at})`, `circle(${end}% ${at})`] },
+      { duration: 560, easing: 'cubic-bezier(0.77, 0, 0.175, 1)', pseudoElement: '::view-transition-new(root)' }
+    ));
+    vt.finished.finally(() => root.classList.remove('vt'));
+  });
+  addEventListener('storage', e => { if (e.key === 'theme') { root.dataset.theme = e.newValue === 'day' ? 'day' : 'night'; show(); } });
+})();
+
+/* ---------------- Start: the last game you had, or a fresh 8 x 12 board ---------------- */
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+  startGame(saved.r, saved.c, saved.first, saved.moves, saved.at);
+  $('rowsIn').value = saved.r; $('colsIn').value = saved.c;
+} catch (e) { startGame(8, 12, 'me'); }
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
