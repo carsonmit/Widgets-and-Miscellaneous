@@ -8,6 +8,12 @@ Versions 0.1.0 to 0.4.0 were reconstructed from the git history on 2026-10-26; t
 
 ## [Unreleased]
 
+### Added
+- Chomp Solver (`ChompSolver/`): a web app that shows the winning move in a game of Chomp, answers whatever the opponent
+  does, and explains why, using named rules where they apply and a full search otherwise. Exact on boards up to about
+  16×16, with an evidence table, undo and redo, a clickable list of moves, warnings about moves that throw away a win,
+  tests and a README. It has the look of the Star Battle Solver and works offline.
+
 ### Fixed
 - Both apps no longer jump around while loading (on phones the Star Battle Solver's top bar re-wrapped when the
   fonts arrived): the site's fonts are used only if they arrive almost at once, which they do for visitors coming

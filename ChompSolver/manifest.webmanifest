@@ -1,0 +1,16 @@
+{
+  "name": "Chomp Solver",
+  "short_name": "Chomp",
+  "description": "Play Chomp with an exact solver beside you: the winning move, and why it wins.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#151a21",
+  "theme_color": "#151a21",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
